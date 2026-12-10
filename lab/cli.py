@@ -44,6 +44,66 @@ def _ask(item) -> dict:
     return {"decision": "approve" if ans in ("y", "yes") else "reject"}
 
 
+def _execute(run_id, ids, by_id, model, recorder, workspace, audit_path, decide) -> dict:
+    """Build the supervisor graph and run it to completion, resolving interrupts with decide(item)."""
+    audit = AuditLog(audit_path)
+    deps = Deps(model=model, judge=model, skills=load_skills(ROOT / "skills"), workspace=workspace,
+                audit=audit, recorder=recorder, budget=Budget(200_000, 200), run_id=run_id)
+    graph = build_supervisor(deps, checkpointer=MemorySaver())
+    cfg = {"configurable": {"thread_id": run_id}}
+    out = graph.invoke({"applications": [by_id[i] for i in ids]}, cfg)
+    while out.get("__interrupt__"):
+        pending = out["__interrupt__"]
+        decisions = {it.value["mission_id"]: decide(it) for it in pending}
+        out = graph.invoke(Command(resume=resume_map(pending, decisions)), cfg)
+    return out
+
+
+def summarize(out: dict) -> dict:
+    missions = {}
+    for app_id, m in sorted((out.get("missions") or {}).items()):
+        res = m.get("result") or {}
+        rep = m.get("report") or {}
+        missions[app_id] = {
+            "status": m.get("status") or "unknown",
+            "recommendation": res.get("recommendation"),
+            "score": rep.get("score"),
+            "flags": res.get("flags") or [],
+            "attempts": m.get("attempts"),
+            "workspace_url": m.get("workspace_url"),
+        }
+    return {"missions": missions, "batch_status": out.get("batch_status"), "batch_url": out.get("batch_url")}
+
+
+def recorded_decisions(audit_file: Path) -> dict[str, dict]:
+    """Last recorded approval decision per mission from a recorded audit log."""
+    out: dict[str, dict] = {}
+    if audit_file.is_file():
+        for line in audit_file.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            if r.get("node") in ("approve", "batch_approve") and r.get("event") == "result":
+                d = (r.get("payload") or {}).get("decision")
+                if d in ("approve", "reject"):
+                    out[r["mission_id"]] = {"decision": d}
+    return out
+
+
+def run_replay(run_id: str, runs_dir: Path, workspace_dir: Path, audit_path: Path) -> dict:
+    """Re-run the real graph against a recording (no live model, local workspace, recorded approvals)."""
+    runs = Path(runs_dir)
+    meta = json.loads((runs / f"{run_id}.meta.json").read_text(encoding="utf-8"))
+    ids = list(meta["apps"])
+    by_id = {a.id: a for a in load_applications(ROOT / "data" / "applications")}
+    recorder = Recorder("replay", runs / f"{run_id}.jsonl")
+    model = RecordingChatModel(NoLiveModel(), recorder)
+    decisions = recorded_decisions(runs / f"{run_id}.audit.jsonl")
+    out = _execute(run_id, ids, by_id, model, recorder, LocalAdapter(Path(workspace_dir)), audit_path,
+                   decide=lambda it: decisions.get(it.value["mission_id"], {"decision": "approve"}))
+    return summarize(out)
+
+
 def _run(args) -> int:
     mode = args.mode
     if mode == "replay" and not args.run_id:
@@ -88,22 +148,12 @@ def _run(args) -> int:
         workspace = make_workspace()
     else:
         workspace = LocalAdapter(Path(args.workspace_dir))
-    audit = AuditLog(audit_path)
-    deps = Deps(model=model, judge=model, skills=load_skills(ROOT / "skills"), workspace=workspace,
-                audit=audit, recorder=recorder, budget=Budget(200_000, 200), run_id=run_id)
     if mode != "replay":
         (runs / f"{run_id}.meta.json").write_text(json.dumps({
             "run_id": run_id, "apps": ids, "model": model_kind,
             "created": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")
-    graph = build_supervisor(deps, checkpointer=MemorySaver())
-    cfg = {"configurable": {"thread_id": run_id}}
-    out = graph.invoke({"applications": [by_id[i] for i in ids]}, cfg)
-    while out.get("__interrupt__"):
-        pending = out["__interrupt__"]
-        decisions = {}
-        for it in pending:
-            decisions[it.value["mission_id"]] = ({"decision": "approve"} if args.auto_approve else _ask(it))
-        out = graph.invoke(Command(resume=resume_map(pending, decisions)), cfg)
+    out = _execute(run_id, ids, by_id, model, recorder, workspace, audit_path, decide=(
+        (lambda it: {"decision": "approve"}) if args.auto_approve else _ask))
     print(f"run_id: {run_id}")
     print("| application | status | recommendation | score |")
     print("|---|---|---|---|")
