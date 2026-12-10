@@ -1,0 +1,9 @@
+{
+  "fictional": true,
+  "id": "app-004",
+  "applicant": "Fritz Demo-Fiktiv",
+  "amount_chf": 22000,
+  "term_months": 48,
+  "monthly_income_chf": 5000,
+  "monthly_debt_chf": 2200
+}

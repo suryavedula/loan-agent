@@ -1,0 +1,9 @@
+{
+  "fictional": true,
+  "id": "app-002",
+  "applicant": "Rolf Testmann",
+  "amount_chf": 30000,
+  "term_months": 60,
+  "monthly_income_chf": 9500,
+  "monthly_debt_chf": 500
+}

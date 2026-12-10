@@ -1,0 +1,27 @@
+[project]
+name = "lab"
+version = "0.1.0"
+description = "Loan Agent Lab: a LangGraph agent prototype that triages fictional loan applications"
+requires-python = ">=3.12"
+dependencies = [
+    "langgraph",
+    "langchain-openai",
+    "langchain-mcp-adapters",
+    "pydantic>=2",
+    "fastapi",
+    "sse-starlette",
+    "uvicorn",
+    "pyyaml",
+    "pytest",
+    "httpx",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["lab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

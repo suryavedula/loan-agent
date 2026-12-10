@@ -1,0 +1,9 @@
+{
+  "fictional": true,
+  "id": "app-001",
+  "applicant": "Hanna Beispiel",
+  "amount_chf": 25000,
+  "term_months": 48,
+  "monthly_income_chf": 7000,
+  "monthly_debt_chf": 600
+}

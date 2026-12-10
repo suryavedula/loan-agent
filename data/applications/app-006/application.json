@@ -1,0 +1,9 @@
+{
+  "fictional": true,
+  "id": "app-006",
+  "applicant": "Otto Attrappe",
+  "amount_chf": 40000,
+  "term_months": 72,
+  "monthly_income_chf": 5500,
+  "monthly_debt_chf": 2400
+}

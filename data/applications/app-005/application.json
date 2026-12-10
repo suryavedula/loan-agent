@@ -1,0 +1,9 @@
+{
+  "fictional": true,
+  "id": "app-005",
+  "applicant": "Mara Probe",
+  "amount_chf": 15000,
+  "term_months": 24,
+  "monthly_income_chf": 8200,
+  "monthly_debt_chf": 900
+}
