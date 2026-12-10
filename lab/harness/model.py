@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from typing import Protocol
 
 from pydantic import BaseModel
@@ -15,29 +16,45 @@ class ChatModel(Protocol):
     def invoke_json(self, system: str, user: str, schema: type[BaseModel]) -> BaseModel: ...
 
 
+class _UsageMixin:
+    """Per-thread last_usage so parallel missions do not see each other's usage."""
+
+    @property
+    def last_usage(self) -> dict:
+        local = self.__dict__.setdefault("_usage_local", threading.local())
+        return dict(getattr(local, "usage", _ZERO))
+
+    @last_usage.setter
+    def last_usage(self, value: dict) -> None:
+        local = self.__dict__.setdefault("_usage_local", threading.local())
+        local.usage = dict(value)
+
+
 class FakeExhausted(IndexError):
     pass
 
 
-class FakeChatModel:
+class FakeChatModel(_UsageMixin):
     def __init__(self, responses: list[dict | str]):
         self.responses = list(responses)
-        self.last_usage: dict = dict(_ZERO)
+        self._lock = threading.Lock()
+        self.last_usage = dict(_ZERO)
 
     def invoke_json(self, system: str, user: str, schema: type[BaseModel]) -> BaseModel:
-        if not self.responses:
-            raise FakeExhausted("FakeChatModel has no scripted responses left")
-        resp = self.responses.pop(0)
+        with self._lock:
+            if not self.responses:
+                raise FakeExhausted("FakeChatModel has no scripted responses left")
+            resp = self.responses.pop(0)
         self.last_usage = dict(_ZERO)
         if isinstance(resp, str):
             return schema.model_validate_json(resp)
         return schema.model_validate(resp)
 
 
-class OpenAIChatModel:
+class OpenAIChatModel(_UsageMixin):
     def __init__(self, model_name: str | None = None):
         self.model_name = model_name or os.environ.get("MODEL_NAME") or "gpt-4o-mini"
-        self.last_usage: dict = dict(_ZERO)
+        self.last_usage = dict(_ZERO)
         self._llm = None
 
     def invoke_json(self, system: str, user: str, schema: type[BaseModel]) -> BaseModel:
@@ -57,4 +74,6 @@ class OpenAIChatModel:
             raise err
         if isinstance(parsed, dict):
             parsed = schema.model_validate(parsed)
+        if parsed is None:
+            raise RuntimeError("model returned no parsed output and no parsing error")
         return parsed

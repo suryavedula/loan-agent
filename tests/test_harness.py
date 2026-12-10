@@ -77,3 +77,62 @@ def test_recorder_off_just_calls(tmp_path):
     r = Recorder("off", tmp_path / "x.jsonl")
     assert r.call("t", "k", lambda: 5) == 5
     assert not (tmp_path / "x.jsonl").exists()
+
+
+def test_replay_missing_file_raises(tmp_path):
+    p = tmp_path / "nope.jsonl"
+    with pytest.raises(ReplayMismatch, match="nope.jsonl"):
+        Recorder("replay", p)
+
+
+def test_record_ordinals_reserved_in_call_order(tmp_path):
+    import json
+
+    p = tmp_path / "r.jsonl"
+    r = Recorder("record", p)
+
+    # nested call: inner fn runs while outer's ordinal is already reserved
+    r.call("t", "k", lambda: r.call("t", "k", lambda: "second") + "!")
+    rows = [json.loads(line) for line in p.read_text().splitlines()]
+    by_ord = {row["ordinal"]: row["value"] for row in rows}
+    # outer call reserved ordinal 0 before running; inner got 1 (call order, not finish order)
+    assert by_ord == {0: "second!", 1: "second"}
+
+
+def test_record_truncates_existing_file(tmp_path):
+    p = tmp_path / "r.jsonl"
+    p.write_text('{"stale": 1}\n')
+    Recorder("record", p).call("t", "k", lambda: 1)
+    assert "stale" not in p.read_text()
+
+
+def test_last_usage_is_per_thread():
+    import threading
+    from types import SimpleNamespace
+
+    barrier = threading.Barrier(2)
+
+    class FakeLLM:
+        def with_structured_output(self, schema, include_raw=True):
+            return self
+
+        def invoke(self, msgs):
+            n = int(msgs[1][1])
+            barrier.wait(timeout=5)
+            raw = SimpleNamespace(usage_metadata={"input_tokens": n, "output_tokens": n * 2})
+            return {"raw": raw, "parsed": RiskFlag(code="c", message="m"), "parsing_error": None}
+
+    m = OpenAIChatModel("x")
+    m._llm = FakeLLM()
+    seen = {}
+
+    def work(n):
+        m.invoke_json("s", str(n), RiskFlag)
+        barrier.wait(timeout=5)  # both finished before either reads
+        seen[n] = m.last_usage
+
+    ts = [threading.Thread(target=work, args=(n,)) for n in (3, 7)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert seen[3] == {"input_tokens": 3, "output_tokens": 6}
+    assert seen[7] == {"input_tokens": 7, "output_tokens": 14}
