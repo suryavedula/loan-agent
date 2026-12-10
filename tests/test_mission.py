@@ -107,6 +107,7 @@ def test_malformed_output_goes_needs_human(tmp_path):
     assert out["status"] == "needs_human"
     assert ws_files(tmp_path) == []
     assert nodes(deps) >= {"plan", "implement"}
+    assert any(r["event"] == "repair" for r in deps.audit.read("run-1"))
 
 
 def test_budget_exceeded(tmp_path):
@@ -130,3 +131,40 @@ def test_replay_uses_recorded_approval(tmp_path):
     out = start(g2)
     assert "__interrupt__" not in out
     assert out["status"] == first["status"] == "done"
+
+
+def test_edit_invalid_result_needs_human(tmp_path):
+    deps, g = make(tmp_path, [PLAN, GOOD])
+    start(g)
+    out = g.invoke(Command(resume={"decision": "edit", "result": {"recommendation": "approve"}}), CFG)
+    assert out["status"] == "needs_human" and out["error"]
+    assert ws_files(tmp_path) == []
+    assert any(r["node"] == "approve" and r["event"] == "error" for r in deps.audit.read("run-1"))
+
+
+def test_non_dict_decision_needs_human(tmp_path):
+    for i, bad in enumerate(["approve", {"no_key": 1}]):
+        deps, g = make(tmp_path / str(i), [PLAN, GOOD])
+        start(g)
+        out = g.invoke(Command(resume=bad), CFG)
+        assert out["status"] == "needs_human" and out["error"]
+        assert ws_files(tmp_path / str(i)) == []
+        assert any(r["node"] == "approve" and r["event"] == "error" for r in deps.audit.read("run-1"))
+
+
+def test_output_parser_exception_repaired(tmp_path):
+    from langchain_core.exceptions import OutputParserException
+
+    class Flaky(FakeChatModel):
+        raised = False
+
+        def invoke_json(self, s, u, schema):
+            if schema.__name__ == "TriageResult" and not self.raised:
+                self.raised = True
+                raise OutputParserException("bad json")
+            return super().invoke_json(s, u, schema)
+
+    deps, g = make(tmp_path, None, model=Flaky([PLAN, GOOD]))
+    out = start(g)
+    assert "__interrupt__" in out
+    assert any(r["event"] == "repair" for r in deps.audit.read("run-1"))

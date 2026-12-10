@@ -1,11 +1,13 @@
 """Mission subgraph: plan -> implement -> review -> approve -> overview."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from langchain_core.exceptions import OutputParserException
 from pydantic import ValidationError
 
 from lab.domain import Application, TriageResult
@@ -19,6 +21,7 @@ from lab.rubric import deterministic_checks, score
 from lab.workspace.base import WorkspaceAdapter
 
 MAX_ATTEMPTS = 3
+MALFORMED_ERRORS = (ValidationError, json.JSONDecodeError, OutputParserException)
 
 
 @dataclass
@@ -79,12 +82,12 @@ def build_mission_graph(deps: Deps, checkpointer=None):
         try:
             try:
                 res = call(deps.model, prompts.IMPLEMENT_SYSTEM, user, TriageResult)
-            except ValidationError as ve:
+            except MALFORMED_ERRORS as ve:
                 charge(deps.model)
                 audit(state, "implement", "repair", {"error": str(ve)[:300]})
                 repair = user + "\n\n" + prompts.REPAIR_NOTE.format(error=str(ve)[:500])
                 res = call(deps.model, prompts.IMPLEMENT_SYSTEM, repair, TriageResult)
-        except ValidationError as ve:
+        except MALFORMED_ERRORS as ve:
             audit(state, "implement", "malformed", {"error": str(ve)[:300]})
             return {"attempts": attempts, "status": "needs_human", "error": f"malformed output: {ve}"}
         except Exception as e:  # noqa: BLE001
@@ -121,7 +124,18 @@ def build_mission_graph(deps: Deps, checkpointer=None):
             decision = interrupt({"mission_id": app.id, "proposal": result.model_dump(), "score": sc})
             if deps.recorder.mode == "record":
                 deps.recorder.call("approval", app.id, lambda: decision)
-        kind = (decision or {}).get("decision")
+        try:
+            return _handle_decision(state, app, decision)
+        except Exception as e:  # noqa: BLE001
+            err = f"invalid approval decision: {type(e).__name__}: {e}"
+            audit(state, "approve", "error", {"error": err[:300]})
+            return {"approval": decision if isinstance(decision, dict) else {"raw": repr(decision)},
+                    "status": "needs_human", "error": err}
+
+    def _handle_decision(state, app, decision) -> dict:
+        if not isinstance(decision, dict):
+            raise TypeError(f"decision must be a dict, got {type(decision).__name__}")
+        kind = decision["decision"]
         audit(state, "approve", "result", {"decision": kind})
         if kind == "approve":
             return {"approval": decision}
