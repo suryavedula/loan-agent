@@ -22,7 +22,15 @@ from lab.skills import load_skills
 from lab.workspace.factory import make_workspace
 from lab.workspace.local import LocalAdapter
 
-ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def lab_root() -> Path:
+    """Directory holding skills/ and data/. LAB_ROOT overrides the source checkout (used in the container)."""
+    return Path(os.environ.get("LAB_ROOT") or DEFAULT_ROOT)
+
+
+ROOT = lab_root()  # import-time value, kept for compatibility
 
 
 class NoLiveModel:
@@ -47,7 +55,7 @@ def _ask(item) -> dict:
 def _execute(run_id, ids, by_id, model, recorder, workspace, audit_path, decide) -> dict:
     """Build the supervisor graph and run it to completion, resolving interrupts with decide(item)."""
     audit = AuditLog(audit_path)
-    deps = Deps(model=model, judge=model, skills=load_skills(ROOT / "skills"), workspace=workspace,
+    deps = Deps(model=model, judge=model, skills=load_skills(lab_root() / "skills"), workspace=workspace,
                 audit=audit, recorder=recorder, budget=Budget(200_000, 200), run_id=run_id)
     graph = build_supervisor(deps, checkpointer=MemorySaver())
     cfg = {"configurable": {"thread_id": run_id}}
@@ -95,7 +103,7 @@ def run_replay(run_id: str, runs_dir: Path, workspace_dir: Path, audit_path: Pat
     runs = Path(runs_dir)
     meta = json.loads((runs / f"{run_id}.meta.json").read_text(encoding="utf-8"))
     ids = list(meta["apps"])
-    by_id = {a.id: a for a in load_applications(ROOT / "data" / "applications")}
+    by_id = {a.id: a for a in load_applications(lab_root() / "data" / "applications")}
     recorder = Recorder("replay", runs / f"{run_id}.jsonl")
     model = RecordingChatModel(NoLiveModel(), recorder)
     decisions = recorded_decisions(runs / f"{run_id}.audit.jsonl")
@@ -124,7 +132,7 @@ def _run(args) -> int:
                 raise SystemExit(f"--apps {ids} differ from recorded apps {meta['apps']}")
     else:
         ids = [norm_app(a) for a in (args.apps or "002,003,004").split(",") if a.strip()]
-    by_id = {a.id: a for a in load_applications(ROOT / "data" / "applications")}
+    by_id = {a.id: a for a in load_applications(lab_root() / "data" / "applications")}
     unknown = [i for i in ids if i not in by_id]
     if unknown:
         raise SystemExit(f"unknown applications: {unknown}")

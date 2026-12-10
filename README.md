@@ -83,12 +83,12 @@ More detail, including the state machine and the record/replay flow, is in [docs
 ```
 app/        FastAPI app and static single-page UI (SSE streaming)
 lab/
-  graph/    supervisor, mission subgraph, prompts, state
-  harness/  model wrapper, budget limits, audit log, recorder
+  graph/     supervisor, mission subgraph, prompts, state
+  harness/   model wrapper, budget limits, audit log, recorder
   workspace/ adapter interface, local adapter, Notion MCP adapter
-  rubric.py deterministic checks and scoring
-  skills.py skill loader
-  cli.py    run / record / replay from the command line
+  rubric.py  deterministic checks and scoring
+  skills.py  skill loader
+  cli.py     run / record / replay from the command line
 skills/     markdown skills (affordability, document consistency, missing docs)
 data/       synthetic applications and documents
 runs/       recorded runs used for replay
@@ -109,6 +109,10 @@ Copy `.env.example` to `.env`. All values are optional for replay and fake mode.
 | `NOTION_PARENT_PAGE_ID` | Parent page for report pages |
 | `LIVE_PASSCODE` | Reserved for a passcode-gated live mode |
 | `WORKSPACE_DIR` | Output folder for the local adapter, default `out` |
+| `LAB_ROOT` | Directory containing `skills/` and `data/`; defaults to the source checkout (the Docker image sets `/app`) |
+| `SESSION_TTL_S` | Web app: seconds a finished replay session is kept, default 600 |
+| `MAX_REPLAY_SESSIONS` | Web app: concurrent replay sessions allowed, default 4 |
+| `REPLAY_DELAY_MS` | Web app: pause between streamed events, default 400 |
 
 Without Notion variables the local adapter writes markdown files under `WORKSPACE_DIR`.
 
@@ -127,7 +131,7 @@ export OPENAI_API_KEY=...
 python -m lab.cli run --mode record --model openai --apps 002,003,004 --auto-approve --run-id demo-openai-1
 ```
 
-Set a monthly spending limit on the OpenAI project first. A recording lands in `runs/` and appears in the web UI. Replay one from the CLI with `--mode replay --run-id <id>`.
+Set a monthly spending limit on the OpenAI project first. A recording lands in `runs/` and appears in the web UI. Replay one from the CLI with `python -m lab.cli run --mode replay --run-id <id>`.
 
 ## Tests
 

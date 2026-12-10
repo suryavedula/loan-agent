@@ -93,3 +93,16 @@ def test_replay_apps_default_from_meta_and_mismatch(tmp_path, capsys):
     assert len(re.findall(r"^\| app-\d+ ", capsys.readouterr().out, re.M)) == 2
     with pytest.raises(SystemExit):
         main([*argv, "--apps", "004,005"])
+
+
+def test_lab_root_env_override(tmp_path, monkeypatch):
+    import shutil
+    root = tmp_path / "root"
+    (root / "data").mkdir(parents=True)
+    shutil.copytree(DATA, root / "data" / "applications")
+    shutil.copytree(DATA.parent.parent / "skills", root / "skills")
+    # remove one application from the override root: unknown only if LAB_ROOT is honoured
+    shutil.rmtree(root / "data" / "applications" / "app-002")
+    monkeypatch.setenv("LAB_ROOT", str(root))
+    with pytest.raises(SystemExit, match="unknown applications"):
+        run(tmp_path, "--auto-approve", "--run-id", "t-root", apps="002")
