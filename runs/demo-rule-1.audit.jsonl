@@ -1,0 +1,39 @@
+{"ts": "2026-12-10T08:54:56.600447+00:00", "run_id": "demo-rule-1", "mission_id": "batch", "node": "start", "event": "enter", "payload": {"applications": ["app-002", "app-003", "app-004"]}}
+{"ts": "2026-12-10T08:54:56.606421+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "plan", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.607182+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "plan", "event": "result", "payload": {"skills": ["affordability-check", "document-consistency", "missing-docs"], "steps": 3}}
+{"ts": "2026-12-10T08:54:56.607602+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "plan", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.608073+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "plan", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.608913+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "plan", "event": "result", "payload": {"skills": ["affordability-check", "document-consistency", "missing-docs"], "steps": 3}}
+{"ts": "2026-12-10T08:54:56.610008+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "implement", "event": "enter", "payload": {"attempt": 1}}
+{"ts": "2026-12-10T08:54:56.610621+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "implement", "event": "enter", "payload": {"attempt": 1}}
+{"ts": "2026-12-10T08:54:56.610157+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "plan", "event": "result", "payload": {"skills": ["affordability-check", "document-consistency", "missing-docs"], "steps": 3}}
+{"ts": "2026-12-10T08:54:56.613338+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "implement", "event": "enter", "payload": {"attempt": 1}}
+{"ts": "2026-12-10T08:54:56.612204+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "implement", "event": "result", "payload": {"recommendation": "escalate", "flags": 1}}
+{"ts": "2026-12-10T08:54:56.611791+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "implement", "event": "result", "payload": {"recommendation": "request_info", "flags": 1}}
+{"ts": "2026-12-10T08:54:56.615166+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "review", "event": "enter", "payload": {"attempt": 1}}
+{"ts": "2026-12-10T08:54:56.614184+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "review", "event": "enter", "payload": {"attempt": 1}}
+{"ts": "2026-12-10T08:54:56.615599+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "implement", "event": "result", "payload": {"recommendation": "escalate", "flags": 1}}
+{"ts": "2026-12-10T08:54:56.616964+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "review", "event": "enter", "payload": {"attempt": 1}}
+{"ts": "2026-12-10T08:54:56.616195+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "review", "event": "result", "payload": {"score": 0.9, "passed": true, "checks": {"citations_valid": true, "schema_valid": true, "no_decision_language": true}}}
+{"ts": "2026-12-10T08:54:56.616007+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "review", "event": "result", "payload": {"score": 0.9, "passed": true, "checks": {"citations_valid": true, "schema_valid": true, "no_decision_language": true}}}
+{"ts": "2026-12-10T08:54:56.618858+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "approve", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.618282+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "approve", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.617575+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "review", "event": "result", "payload": {"score": 0.9, "passed": true, "checks": {"citations_valid": true, "schema_valid": true, "no_decision_language": true}}}
+{"ts": "2026-12-10T08:54:56.621214+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "approve", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.625480+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "approve", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.626994+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "approve", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.628595+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "approve", "event": "result", "payload": {"decision": "approve"}}
+{"ts": "2026-12-10T08:54:56.628352+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "approve", "event": "result", "payload": {"decision": "approve"}}
+{"ts": "2026-12-10T08:54:56.628120+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "approve", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.630011+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "overview", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.630825+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "approve", "event": "result", "payload": {"decision": "approve"}}
+{"ts": "2026-12-10T08:54:56.632881+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "overview", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.631224+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "overview", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.633763+00:00", "run_id": "demo-rule-1", "mission_id": "app-003", "node": "overview", "event": "result", "payload": {"workspace_url": "out/reports/triage-report-app-003.md"}}
+{"ts": "2026-12-10T08:54:56.635783+00:00", "run_id": "demo-rule-1", "mission_id": "app-002", "node": "overview", "event": "result", "payload": {"workspace_url": "out/reports/triage-report-app-002.md"}}
+{"ts": "2026-12-10T08:54:56.636785+00:00", "run_id": "demo-rule-1", "mission_id": "app-004", "node": "overview", "event": "result", "payload": {"workspace_url": "out/reports/triage-report-app-004.md"}}
+{"ts": "2026-12-10T08:54:56.638507+00:00", "run_id": "demo-rule-1", "mission_id": "batch", "node": "batch_approve", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.640064+00:00", "run_id": "demo-rule-1", "mission_id": "batch", "node": "batch_approve", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.640198+00:00", "run_id": "demo-rule-1", "mission_id": "batch", "node": "batch_approve", "event": "result", "payload": {"decision": "approve"}}
+{"ts": "2026-12-10T08:54:56.640853+00:00", "run_id": "demo-rule-1", "mission_id": "batch", "node": "batch_overview", "event": "enter", "payload": {}}
+{"ts": "2026-12-10T08:54:56.641412+00:00", "run_id": "demo-rule-1", "mission_id": "batch", "node": "batch_overview", "event": "result", "payload": {"workspace_url": "out/reports/batch-overview-demo-rule-1.md"}}

@@ -1,0 +1,13 @@
+{"kind": "model", "key": "MissionPlan:c7e1fd58544b64e7", "ordinal": 0, "model": "lab.graph.state:MissionPlan", "value": {"skills": ["affordability-check", "document-consistency", "missing-docs"], "steps": ["Check affordability", "Compare stated income with payslip", "Check document completeness"]}}
+{"kind": "model", "key": "MissionPlan:60988631c3268a5d", "ordinal": 0, "model": "lab.graph.state:MissionPlan", "value": {"skills": ["affordability-check", "document-consistency", "missing-docs"], "steps": ["Check affordability", "Compare stated income with payslip", "Check document completeness"]}}
+{"kind": "model", "key": "MissionPlan:8da4d787397bfbb6", "ordinal": 0, "model": "lab.graph.state:MissionPlan", "value": {"skills": ["affordability-check", "document-consistency", "missing-docs"], "steps": ["Check affordability", "Compare stated income with payslip", "Check document completeness"]}}
+{"kind": "model", "key": "TriageResult:bcc5df174f5b163b", "ordinal": 0, "model": "lab.domain:TriageResult", "value": {"application_id": "app-005", "flags": [], "recommendation": "proceed", "rationale": "Documents are complete and consistent with the stated figures."}}
+{"kind": "model", "key": "JudgeVerdict:9beb7bce42ab771e", "ordinal": 0, "model": "lab.rubric:JudgeVerdict", "value": {"score": 0.9, "feedback": []}}
+{"kind": "model", "key": "TriageResult:b54f3710db44b415", "ordinal": 0, "model": "lab.domain:TriageResult", "value": {"application_id": "app-006", "flags": [{"code": "DTI_HIGH", "message": "Debt-to-income ratio is 44%, above the 40% guideline.", "cites": ["payslip"]}, {"code": "MISSING_DOC", "message": "Missing document(s): bank_statement.", "cites": ["employment_letter"]}], "recommendation": "escalate", "rationale": "Flagged findings need review by a credit officer."}}
+{"kind": "model", "key": "TriageResult:8de7427bb492de0f", "ordinal": 0, "model": "lab.domain:TriageResult", "value": {"application_id": "app-001", "flags": [], "recommendation": "proceed", "rationale": "Documents are complete and consistent with the stated figures."}}
+{"kind": "model", "key": "JudgeVerdict:731a167f7acf2b7c", "ordinal": 0, "model": "lab.rubric:JudgeVerdict", "value": {"score": 0.9, "feedback": []}}
+{"kind": "model", "key": "JudgeVerdict:00bfbbd6e2312700", "ordinal": 0, "model": "lab.rubric:JudgeVerdict", "value": {"score": 0.9, "feedback": []}}
+{"kind": "approval", "key": "app-001", "ordinal": 0, "model": null, "value": {"decision": "approve"}}
+{"kind": "approval", "key": "app-005", "ordinal": 0, "model": null, "value": {"decision": "approve"}}
+{"kind": "approval", "key": "app-006", "ordinal": 0, "model": null, "value": {"decision": "approve"}}
+{"kind": "approval", "key": "batch", "ordinal": 0, "model": null, "value": {"decision": "approve"}}
