@@ -21,6 +21,16 @@
   <div class="banner" role="note">All applications are fictional. Demo runs use recorded responses.</div>
 
   <main>
+    <details class="live" id="livebox">
+      <summary>Live run (passcode)</summary>
+      <form id="liveform" autocomplete="off">
+        <label for="passcode">Passcode</label>
+        <input id="passcode" type="password" autocomplete="off">
+        <fieldset id="liveapps"><legend>Applications (pick 2–3)</legend></fieldset>
+        <button id="livestart" type="submit">Start live run</button>
+        <span id="livestatus" class="status"></span>
+      </form>
+    </details>
     <section class="arch" aria-label="Architecture">
       <h2>Architecture</h2>
       <svg viewBox="0 0 760 170" role="img" aria-label="Supervisor fans out to three missions which write to a workspace adapter; harness underneath">

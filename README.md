@@ -107,7 +107,12 @@ Copy `.env.example` to `.env`. All values are optional for replay and fake mode.
 | `NOTION_TOKEN` | Notion integration token; with `NOTION_DATABASE_ID` selects the Notion adapter |
 | `NOTION_DATABASE_ID` | Target database for status rows |
 | `NOTION_PARENT_PAGE_ID` | Parent page for report pages |
-| `LIVE_PASSCODE` | Reserved for a passcode-gated live mode |
+| `LIVE_PASSCODE` | Web app: enables live mode; callers send it as the `X-Passcode` header (unset = live mode disabled, 403) |
+| `LIVE_MODEL` | Web app live mode: `openai` (default when `OPENAI_API_KEY` is set) or `rule` (default otherwise) |
+| `LIVE_MAX_TOKENS` | Web app live mode: token budget per run, default 60000 |
+| `LIVE_DAILY_TOKENS` | Web app live mode: tokens per day across live runs, default 300000 |
+| `LIVE_DAILY_RUNS` | Web app live mode: live runs per day, default 20 |
+| `LIVE_APPROVAL_TIMEOUT_S` | Web app live mode: seconds to wait for each round of approvals before the run ends with an error, default 900 |
 | `WORKSPACE_DIR` | Output folder for the local adapter, default `out` |
 | `LAB_ROOT` | Directory containing `skills/` and `data/`; defaults to the source checkout (the Docker image sets `/app`) |
 | `SESSION_TTL_S` | Web app: seconds a finished replay session is kept, default 600 |
@@ -141,11 +146,20 @@ pytest
 
 The suite covers the rubric, graph routing (pass, retry then pass, retries exhausted, rejection, budget), adapters, the recorder, the CLI and the web app. It uses scripted fake models and needs no network.
 
+## Live mode
+
+Public visitors replay recordings. With `LIVE_PASSCODE` set, the owner can share the passcode so a trusted viewer can open "Live run (passcode)", pick 2–3 applications and press Start. The batch runs through the real graph (OpenAI or the rule-based model, see `LIVE_MODEL`) and pauses at each approval gate; the viewer clicks Approve or Return in each mission lane, then in the batch lane. The passcode stays in page memory only.
+
+- `POST /api/live` with header `X-Passcode` and body `{"apps": ["002", "003", "004"]}` returns `{session_id, run_id}`. 403 if live mode is disabled, 401 for a wrong passcode, 409 if a live run is active, 429 when the daily cap is reached.
+- `POST /api/approve/{session_id}` with the same header and body `{"mission_id": "app-002" | "batch", "decision": "approve" | "reject" | "edit", "result"?: {...}}`. 404 for an unknown session, 409 if that mission is not awaiting approval.
+- `GET /api/stream/{session_id}` streams the same events as a replay; `approval_needed` carries `{proposal, score}`.
+- Each run is recorded to `runs/live/<run_id>.jsonl` with its `.audit.jsonl` and `.meta.json`; copy the three files into `runs/` to keep a good run as a demo. Daily usage is tracked in `runs/live/.daily.json`.
+
 ## Limitations
 
 - Fictional data only. Nothing here assesses real credit risk.
 - A demo, not a service: no authentication, multi-tenancy or horizontal scaling.
-- Live mode is not implemented in the web app; the hosted demo replays recordings.
+- Live mode is passcode-gated and allows one live run at a time; public visitors only see replays.
 - The rule-based model used for fake runs exists to exercise the loop, not to show model quality.
 
 ## License

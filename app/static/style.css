@@ -50,3 +50,11 @@ th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertic
 th{position:sticky;top:0;background:#fff;color:var(--mute);font-weight:600}
 td.pl{min-width:160px;font-family:ui-monospace,Menlo,monospace;color:#475569;max-width:480px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:640px){.top,main{padding-left:14px;padding-right:14px}.banner{padding:8px 14px}}
+
+.live { margin: 0 0 1rem; }
+.live form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }
+.live fieldset { border: 1px solid #cbd5e1; border-radius: 6px; padding: .25rem .5rem; }
+.live .chk { margin-right: .5rem; }
+.ask { margin-top: .5rem; padding: .5rem; border: 1px dashed #f59e0b; border-radius: 6px; }
+.ask pre { white-space: pre-wrap; font-size: .8rem; }
+.ask .btns { display: flex; gap: .5rem; margin-top: .25rem; }

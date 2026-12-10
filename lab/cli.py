@@ -52,17 +52,22 @@ def _ask(item) -> dict:
     return {"decision": "approve" if ans in ("y", "yes") else "reject"}
 
 
-def _execute(run_id, ids, by_id, model, recorder, workspace, audit_path, decide) -> dict:
-    """Build the supervisor graph and run it to completion, resolving interrupts with decide(item)."""
+def _execute(run_id, ids, by_id, model, recorder, workspace, audit_path, decide=None, budget=None,
+             decide_all=None) -> dict:
+    """Build the supervisor graph and run it to completion.
+
+    Interrupts are resolved with decide(item) per item, or decide_all(pending) -> {mission_id: decision}.
+    """
     audit = AuditLog(audit_path)
     deps = Deps(model=model, judge=model, skills=load_skills(lab_root() / "skills"), workspace=workspace,
-                audit=audit, recorder=recorder, budget=Budget(200_000, 200), run_id=run_id)
+                audit=audit, recorder=recorder, budget=budget or Budget(200_000, 200), run_id=run_id)
     graph = build_supervisor(deps, checkpointer=MemorySaver())
     cfg = {"configurable": {"thread_id": run_id}}
     out = graph.invoke({"applications": [by_id[i] for i in ids]}, cfg)
     while out.get("__interrupt__"):
         pending = out["__interrupt__"]
-        decisions = {it.value["mission_id"]: decide(it) for it in pending}
+        decisions = (decide_all(pending) if decide_all is not None
+                     else {it.value["mission_id"]: decide(it) for it in pending})
         out = graph.invoke(Command(resume=resume_map(pending, decisions)), cfg)
     return out
 

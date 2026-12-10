@@ -5,6 +5,8 @@ const BATCH = [["start", "Start"], ["batch_approve", "Approve batch"], ["batch_o
 const $ = (id) => document.getElementById(id);
 let es = null;
 let lanes = {};
+let live = null; // {sid, passcode} for the active live session; passcode is kept in memory only
+const LIVE_APPS = ["app-001", "app-002", "app-003", "app-004", "app-005", "app-006"];
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -35,8 +37,9 @@ function makeLane(id) {
   const note = meta.appendChild(el("span", "waiting hidden", "awaiting approval"));
   const flags = box.appendChild(el("ul", "flags"));
   const link = box.appendChild(el("div", "link hidden"));
+  const ask = box.appendChild(el("div", "ask hidden"));
   $("lanes").appendChild(box);
-  return { chips, pill, attempt, score, note, flags, link };
+  return { chips, pill, attempt, score, note, flags, link, ask };
 }
 
 function setChip(lane, node, state) {
@@ -61,7 +64,8 @@ function reset(apps) {
   const meta = b.appendChild(el("div", "meta"));
   const note = meta.appendChild(el("span", "waiting hidden", "awaiting approval"));
   const link = b.appendChild(el("div", "link hidden"));
-  lanes.batch = { chips, pill, note, link };
+  const ask = b.appendChild(el("div", "ask hidden"));
+  lanes.batch = { chips, pill, note, link, ask };
 }
 
 function short(p) {
@@ -112,7 +116,7 @@ function onNode(ev) {
   setChip(lane, ev.node, state);
 }
 
-function onDone(summary) {
+function onDone(summary, label) {
   Object.entries(summary.missions || {}).forEach(([id, m]) => {
     const lane = lanes[id];
     if (!lane) return;
@@ -127,7 +131,7 @@ function onDone(summary) {
     });
     if (!(m.flags || []).length) lane.flags.appendChild(el("li", "", "No flags raised."));
   });
-  setStatus("Replay finished · batch " + (summary.batch_status || "unknown"));
+  setStatus((label || "Replay") + " finished · batch " + (summary.batch_status || "unknown"));
 }
 
 function setStatus(t, err) {
@@ -159,7 +163,47 @@ async function replay() {
   const r = await fetch("/api/replay/" + encodeURIComponent(opt.value), { method: "POST" });
   if (!r.ok) { setStatus("Replay failed to start (" + r.status + ")", true); $("replay").disabled = false; return; }
   const { session_id } = await r.json();
-  es = new EventSource("/api/stream/" + session_id);
+  live = null;
+  listen(session_id, "Replay");
+}
+
+function showProposal(ev) {
+  const lane = lanes[ev.mission_id];
+  if (!lane || !lane.ask) return;
+  const p = ev.payload || {}, prop = p.proposal;
+  lane.ask.innerHTML = "";
+  lane.ask.classList.remove("hidden");
+  if (prop && typeof prop === "object") {
+    lane.ask.appendChild(el("div", "", "Proposal: " + (prop.recommendation || "?") +
+      (p.score != null ? " · score " + Number(p.score).toFixed(2) : "")));
+    const ul = lane.ask.appendChild(el("ul", "flags"));
+    (prop.flags || []).forEach((f) => ul.appendChild(el("li", "", (f.code ? f.code + ": " : "") + (f.message || ""))));
+    if (!(prop.flags || []).length) ul.appendChild(el("li", "", "No flags raised."));
+  } else {
+    lane.ask.appendChild(el("pre", "", String(prop || "")));
+  }
+  const btns = lane.ask.appendChild(el("div", "btns"));
+  [["approve", "Approve"], ["reject", "Return"]].forEach(([d, label]) => {
+    const b = btns.appendChild(el("button", "", label));
+    b.type = "button";
+    b.addEventListener("click", () => decide(ev.mission_id, d, lane));
+  });
+}
+
+async function decide(missionId, decision, lane) {
+  if (!live) return;
+  lane.ask.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  const r = await fetch("/api/approve/" + encodeURIComponent(live.sid), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Passcode": live.passcode },
+    body: JSON.stringify({ mission_id: missionId, decision }),
+  });
+  if (r.ok) { lane.ask.classList.add("hidden"); lane.ask.innerHTML = ""; }
+  else { setStatus("Approval failed (" + r.status + ")", true); lane.ask.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+}
+
+function listen(sessionId, label) {
+  es = new EventSource("/api/stream/" + sessionId);
   es.onmessage = (m) => {
     const ev = JSON.parse(m.data);
     if (ev.type === "node" || ev.type === "audit") { addAudit(ev); if (ev.type === "node") onNode(ev); }
@@ -167,16 +211,54 @@ async function replay() {
       addAudit(ev);
       const lane = lanes[ev.mission_id];
       if (lane) lane.note.classList.remove("hidden");
-    } else if (ev.type === "done") { onDone(ev.payload); finish(); }
+      if (live) showProposal(ev);
+    } else if (ev.type === "done") { onDone(ev.payload, label); finish(); }
     else if (ev.type === "error") { addAudit(ev); setStatus("Error: " + ev.payload.message, true); finish(); }
   };
   es.onerror = () => { setStatus("Stream closed.", true); finish(); };
 }
 
+function liveSetup() {
+  const fs = $("liveapps");
+  LIVE_APPS.forEach((a, i) => {
+    const lab = fs.appendChild(el("label", "chk"));
+    const cb = lab.appendChild(el("input"));
+    cb.type = "checkbox"; cb.value = a; cb.checked = i >= 1 && i <= 3;
+    lab.appendChild(document.createTextNode(" " + a));
+  });
+  $("liveform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const apps = [...fs.querySelectorAll("input:checked")].map((c) => c.value);
+    const ls = $("livestatus");
+    if (apps.length < 2 || apps.length > 3) { ls.textContent = "Pick 2–3 applications."; return; }
+    const passcode = $("passcode").value;
+    const r = await fetch("/api/live", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Passcode": passcode },
+      body: JSON.stringify({ apps }),
+    });
+    const msg = { 401: "Wrong passcode.", 403: "Live mode disabled.", 409: "A live run is already active.",
+      429: "Daily live limit reached." }[r.status];
+    if (!r.ok) { ls.textContent = msg || "Could not start (" + r.status + ")."; return; }
+    ls.textContent = "";
+    const { session_id, run_id } = await r.json();
+    if (es) es.close();
+    live = { sid: session_id, passcode };
+    reset(apps);
+    $("replay").disabled = true;
+    $("livestart").disabled = true;
+    setStatus("Live run " + run_id + "… approve proposals as they appear.");
+    listen(session_id, "Live run");
+  });
+}
+
 function finish() {
   if (es) { es.close(); es = null; }
   $("replay").disabled = false;
+  $("livestart").disabled = false;
+  document.querySelectorAll(".ask button").forEach((b) => (b.disabled = true));
 }
 
 $("replay").addEventListener("click", replay);
+liveSetup();
 loadRuns();
