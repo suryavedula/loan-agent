@@ -105,9 +105,9 @@ function onNode(ev) {
   if (/approve/.test(ev.node)) {
     lane.note.classList.add("hidden");
     if (p.decision !== "approve") state = "failed";
-    if (ev.mission_id === "batch") setPill(lane.pill, p.decision);
+    if (ev.mission_id === "batch") { lane.pill.textContent = p.decision === "approve" ? "approved" : "returned"; lane.pill.className = "pill " + (p.decision === "approve" ? "proceed" : "reject"); }
   }
-  if (p.workspace_url) { lane.link.textContent = "workspace: " + p.workspace_url; lane.link.classList.remove("hidden"); }
+  if (p.workspace_url) { lane.link.textContent = "workspace: …/" + p.workspace_url.split("/").slice(-2).join("/"); lane.link.title = p.workspace_url; lane.link.classList.remove("hidden"); }
   if (p.error) state = "failed";
   setChip(lane, ev.node, state);
 }

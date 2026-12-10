@@ -72,3 +72,48 @@ def test_replay_mismatch_emits_error(client):
     ev = stream(c, "demo-rule-1")
     assert ev[-1]["type"] == "error"
     assert ev[-1]["payload"]["message"]
+
+
+def test_replay_cap_returns_429(client, monkeypatch):
+    import threading
+    import app.main as m
+    c, _ = client
+    monkeypatch.setenv("MAX_REPLAY_SESSIONS", "1")
+    gate = threading.Event()
+    monkeypatch.setattr(m, "run_replay", lambda *a, **k: (gate.wait(5), {"missions": {}})[1])
+    try:
+        assert c.post("/api/replay/demo-rule-1").status_code == 200
+        assert c.post("/api/replay/demo-rule-1").status_code == 429
+    finally:
+        gate.set()
+
+
+def test_old_sessions_evicted_and_files_deleted(client, monkeypatch):
+    c, runs = client
+    monkeypatch.setenv("SESSION_TTL_S", "0")
+    r = c.post("/api/replay/demo-rule-1")
+    sid = r.json()["session_id"]
+    with c.stream("GET", f"/api/stream/{sid}") as s:
+        for _ in s.iter_lines():
+            pass
+    old = [p for p in (runs / "replays").iterdir() if sid in p.name]
+    assert len(old) == 2  # audit file + workspace dir
+    assert c.post("/api/replay/demo-rule-1").status_code == 200
+    assert not any(p.exists() for p in old)
+    assert c.get(f"/api/stream/{sid}").status_code == 404
+
+
+@pytest.mark.parametrize("bad", ["..", "demo rule", "demo-rule-1%00", "a%2Fb", "missing"])
+def test_run_id_allowlist(client, bad):
+    c, _ = client
+    assert c.post(f"/api/replay/{bad}").status_code == 404
+
+
+def test_error_message_is_generic(client):
+    c, runs = client
+    rec = runs / "demo-rule-1.jsonl"
+    lines = rec.read_text().splitlines()
+    rec.write_text("\n".join(lines[: len(lines) // 3]) + "\n")
+    ev = stream(c, "demo-rule-1")[-1]
+    assert ev["payload"]["message"] == "Replay failed: recording does not match the graph"
+    assert ev["payload"]["error_type"] == "ReplayMismatch"

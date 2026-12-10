@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
+import re
+import shutil
+import time
 import threading
 import uuid
 from datetime import datetime
@@ -16,6 +20,8 @@ from sse_starlette.sse import EventSourceResponse
 
 from lab.cli import run_replay
 
+log = logging.getLogger("app")
+RUN_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 STATIC = Path(__file__).resolve().parent / "static"
 
 
@@ -25,7 +31,14 @@ class Session:
         self.audit_path = audit_path
         self.result: dict | None = None
         self.error: str | None = None
+        self.error_type: str | None = None
         self.finished = threading.Event()
+        self.finished_at: float | None = None
+        self.workspace = audit_path.with_name(audit_path.name.replace(".audit.jsonl", ".workspace"))
+
+    def delete_files(self) -> None:
+        self.audit_path.unlink(missing_ok=True)
+        shutil.rmtree(self.workspace, ignore_errors=True)
 
 
 def _to_events(row: dict) -> list[dict]:
@@ -54,9 +67,18 @@ def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
 
     @app.post("/api/replay/{run_id}")
     def replay(run_id: str):
-        if "/" in run_id or ".." in run_id or not all(
-                (runs_dir / f"{run_id}{s}").is_file() for s in (".jsonl", ".meta.json")):
-            raise HTTPException(404, f"run {run_id} not found")
+        if (not RUN_ID_RE.fullmatch(run_id) or run_id in (".", "..")
+                or run_id not in {m.get("run_id") for m in list_runs()}
+                or not (runs_dir / f"{run_id}.jsonl").is_file()):
+            raise HTTPException(404, "run not found")
+        ttl = float(os.getenv("SESSION_TTL_S", "600"))
+        now = time.monotonic()
+        for old_id, old in list(sessions.items()):
+            if old.finished.is_set() and old.finished_at is not None and now - old.finished_at >= ttl:
+                sessions.pop(old_id, None)
+                old.delete_files()
+        if sum(1 for x in sessions.values() if not x.finished.is_set()) >= int(os.getenv("MAX_REPLAY_SESSIONS", "4")):
+            raise HTTPException(429, "too many concurrent replays, try again shortly")
         sid = uuid.uuid4().hex[:12]
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         audit_path = runs_dir / "replays" / f"{run_id}-{stamp}-{sid}.audit.jsonl"
@@ -67,11 +89,14 @@ def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
 
         def work():
             try:
-                ws = audit_path.with_name(audit_path.name.replace(".audit.jsonl", ".workspace"))
-                sess.result = run_replay(run_id, runs_dir, ws, audit_path)
+                sess.result = run_replay(run_id, runs_dir, sess.workspace, audit_path)
             except Exception as e:  # ReplayMismatch, etc.
-                sess.error = f"{type(e).__name__}: {e}"
+                log.exception("replay %s (session %s) failed", run_id, sid)
+                sess.error_type = type(e).__name__
+                sess.error = ("Replay failed: recording does not match the graph"
+                              if sess.error_type == "ReplayMismatch" else "Replay failed")
             finally:
+                sess.finished_at = time.monotonic()
                 sess.finished.set()
 
         threading.Thread(target=work, daemon=True).start()
@@ -108,7 +133,7 @@ def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
                     await asyncio.sleep(0.05)
             if sess.error:
                 yield {"data": json.dumps({"type": "error", "mission_id": None, "node": None,
-                                           "payload": {"message": sess.error}})}
+                                           "payload": {"message": sess.error, "error_type": sess.error_type}})}
             else:
                 yield {"data": json.dumps({"type": "done", "mission_id": None, "node": None,
                                            "payload": sess.result})}
