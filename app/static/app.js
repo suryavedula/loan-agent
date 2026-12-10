@@ -130,6 +130,7 @@ function onDone(summary, label) {
         li.appendChild(el("span", "cite", typeof c === "string" ? c : (c.doc_id || c.doc || JSON.stringify(c)))));
     });
     if (!(m.flags || []).length) lane.flags.appendChild(el("li", "", "No flags raised."));
+    setAppResult(id, m);
   });
   setStatus((label || "Replay") + " finished · batch " + (summary.batch_status || "unknown"));
 }
@@ -259,6 +260,88 @@ function finish() {
   document.querySelectorAll(".ask button").forEach((b) => (b.disabled = true));
 }
 
+// ---- applications list ----
+let appRows = {};
+const chf = (n) => "CHF " + Number(n).toLocaleString("de-CH");
+
+function stat(box, value, label) {
+  const d = box.appendChild(el("div", "stat"));
+  d.appendChild(el("b", "", value));
+  d.appendChild(el("span", "", label));
+}
+
+async function toggleDetail(id, row) {
+  const open = row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains("detail");
+  if (open) { row.nextSibling.remove(); return; }
+  const det = el("div", "arow detail");
+  row.after(det);
+  const r = await fetch("/api/applications/" + encodeURIComponent(id));
+  if (!r.ok) { det.textContent = "Could not load documents."; return; }
+  const a = await r.json();
+  Object.entries(a.documents).forEach(([name, text]) => {
+    const b = det.appendChild(el("div", "docbox"));
+    b.appendChild(el("h4", "", name.replace(/_/g, " ")));
+    b.appendChild(el("pre", "", text));
+  });
+  a.missing.forEach((m) => {
+    const b = det.appendChild(el("div", "docbox"));
+    b.appendChild(el("h4", "", m.replace(/_/g, " ")));
+    b.appendChild(el("pre", "", "Not provided."));
+  });
+}
+
+async function loadApplications() {
+  const apps = await (await fetch("/api/applications")).json();
+  const stats = $("appstats");
+  stats.innerHTML = "";
+  stat(stats, String(apps.length), "applications");
+  stat(stats, chf(apps.reduce((s, a) => s + a.amount_chf, 0)), "total requested");
+  stat(stats, String(apps.filter((a) => a.dti > 0.4).length), "above 40% debt-to-income");
+  stat(stats, String(apps.filter((a) => a.missing.length).length), "with missing documents");
+  const list = $("applist");
+  apps.forEach((a) => {
+    const row = el("div", "arow item");
+    row.setAttribute("role", "row");
+    row.tabIndex = 0;
+    row.appendChild(el("span", "aid", a.id));
+    const who = row.appendChild(el("span", "who", a.applicant));
+    who.appendChild(el("small", "", "fictional applicant"));
+    const amt = row.appendChild(el("span", "num", chf(a.amount_chf))); amt.dataset.l = "Amount";
+    const term = row.appendChild(el("span", "num", a.term_months + " mo")); term.dataset.l = "Term";
+    const inc = row.appendChild(el("span", "num", chf(a.monthly_income_chf))); inc.dataset.l = "Income";
+    const dti = row.appendChild(el("span", "dti"));
+    const bar = dti.appendChild(el("span", "bar" + (a.dti > 0.4 ? " high" : "")));
+    const fill = bar.appendChild(el("i"));
+    fill.style.width = Math.min(100, Math.round((a.dti || 0) * 100)) + "%";
+    dti.appendChild(el("span", "", a.dti == null ? "–" : Math.round(a.dti * 100) + "%"));
+    const docs = row.appendChild(el("span", "docs"));
+    a.documents.forEach((d) => docs.appendChild(el("span", "doc", d.replace(/_/g, " "))));
+    a.missing.forEach((d) => docs.appendChild(el("span", "doc miss", d.replace(/_/g, " "))));
+    const res = row.appendChild(el("span", "res", "not run yet"));
+    row.addEventListener("click", () => toggleDetail(a.id, row));
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleDetail(a.id, row); } });
+    list.appendChild(row);
+    appRows[a.id] = { row, res };
+  });
+  markRun();
+}
+
+function markRun() {
+  const opt = $("run").selectedOptions[0];
+  const ids = opt ? JSON.parse(opt.dataset.apps) : [];
+  Object.entries(appRows).forEach(([id, r]) => r.row.classList.toggle("inrun", ids.includes(id)));
+}
+
+function setAppResult(id, m) {
+  const r = appRows[id];
+  if (!r) return;
+  r.res.innerHTML = "";
+  if (m.recommendation) { const p = r.res.appendChild(el("span")); setPill(p, m.recommendation); }
+  if (m.score != null) r.res.appendChild(el("span", "badge", "score " + Number(m.score).toFixed(2)));
+  if (!m.recommendation) r.res.appendChild(el("span", "", m.status || "–"));
+}
+
+$("run").addEventListener("change", markRun);
 $("replay").addEventListener("click", replay);
 liveSetup();
-loadRuns();
+loadRuns().then(loadApplications);

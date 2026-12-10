@@ -130,3 +130,30 @@ def test_corrupt_meta_skipped(client):
     r = c.get("/api/runs")
     assert r.status_code == 200
     assert [x["run_id"] for x in r.json()] == ["demo-rule-1"]
+
+
+def test_applications_list(tmp_path):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    c = TestClient(create_app(runs_dir=tmp_path))
+    r = c.get("/api/applications")
+    assert r.status_code == 200
+    apps = r.json()
+    assert [a["id"] for a in apps] == [f"app-00{i}" for i in range(1, 7)]
+    a2 = next(a for a in apps if a["id"] == "app-002")
+    assert a2["applicant"] and a2["amount_chf"] == 30000 and a2["term_months"] == 60
+    assert a2["dti"] == round(500 / 9500, 3)
+    assert set(a2["documents"]) == {"payslip", "employment_letter", "bank_statement"}
+    a3 = next(a for a in apps if a["id"] == "app-003")
+    assert a3["missing"] == ["bank_statement"]
+    assert all(a["fictional"] for a in apps)
+
+
+def test_application_documents(tmp_path):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    c = TestClient(create_app(runs_dir=tmp_path))
+    r = c.get("/api/applications/app-002")
+    assert r.status_code == 200 and "payslip" in r.json()["documents"]
+    assert c.get("/api/applications/app-999").status_code == 404
+    assert c.get("/api/applications/..%2Fx").status_code == 404

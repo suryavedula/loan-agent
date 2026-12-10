@@ -31,6 +31,14 @@
         <span id="livestatus" class="status"></span>
       </form>
     </details>
+    <section class="apps" aria-label="Loan applications">
+      <div class="sechead"><h2>Loan applications</h2><span class="status">Fictional data · click a row to read its documents</span></div>
+      <div class="stats" id="appstats"></div>
+      <div class="applist" id="applist" role="table" aria-label="Loan applications">
+        <div class="arow ahead" role="row"><span role="columnheader">ID</span><span role="columnheader">Applicant</span><span role="columnheader" class="num">Amount</span><span role="columnheader" class="num">Term</span><span role="columnheader" class="num">Income / mo</span><span role="columnheader">Debt-to-income</span><span role="columnheader">Documents</span><span role="columnheader">Agent result</span></div>
+      </div>
+    </section>
+
     <section class="arch" aria-label="Architecture">
       <h2>Architecture</h2>
       <svg viewBox="0 0 760 170" role="img" aria-label="Supervisor fans out to three missions which write to a workspace adapter; harness underneath">

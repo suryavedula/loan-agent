@@ -259,6 +259,35 @@ def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
             sess.cond.notify_all()
         return {"ok": True}
 
+    REQUIRED_DOCS = ["payslip", "employment_letter", "bank_statement"]
+
+    def _apps():
+        from lab.domain import load_applications
+        return load_applications(lab_root() / "data" / "applications")
+
+    def _summary(a):
+        inc = a.monthly_income_chf or 0
+        return {
+            "id": a.id, "applicant": a.applicant, "amount_chf": a.amount_chf,
+            "term_months": a.term_months, "monthly_income_chf": a.monthly_income_chf,
+            "monthly_debt_chf": a.monthly_debt_chf,
+            "dti": round(a.monthly_debt_chf / inc, 3) if inc else None,
+            "documents": sorted(a.documents),
+            "missing": [d for d in REQUIRED_DOCS if d not in a.documents],
+            "fictional": True,
+        }
+
+    @app.get("/api/applications")
+    def list_applications():
+        return [_summary(a) for a in _apps()]
+
+    @app.get("/api/applications/{app_id}")
+    def get_application(app_id: str):
+        for a in _apps():
+            if a.id == app_id:
+                return {**_summary(a), "documents": dict(sorted(a.documents.items()))}
+        raise HTTPException(404, "unknown application")
+
     @app.get("/api/runs")
     def list_runs():
         metas = []
