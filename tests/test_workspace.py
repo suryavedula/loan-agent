@@ -1,6 +1,8 @@
 import json
 import logging
 
+import pytest
+
 from lab.domain import RiskFlag, TriageResult
 from lab.workspace import LocalAdapter, NotionMcpAdapter, make_workspace
 
@@ -80,9 +82,14 @@ def test_notion_upsert_creates_when_missing():
 
 def test_notion_missing_tool_lists_names():
     ad = NotionMcpAdapter("t", "d", _tools=[FakeTool("other", {})])
-    try:
+    with pytest.raises(RuntimeError, match="other.*|API-post-database-query") as ei:
         ad.upsert_application_status("a", "s", None, None)
-    except RuntimeError as e:
-        assert "other" in str(e) and "API-post-database-query" in str(e)
-    else:
-        raise AssertionError
+    assert "other" in str(ei.value) and "API-post-database-query" in str(ei.value)
+
+
+def test_notion_package_is_pinned_and_used_in_spawn_args():
+    from lab.workspace import notion_mcp
+
+    assert "@1." in notion_mcp.NOTION_MCP_PACKAGE
+    ad = NotionMcpAdapter("t", "d", _tools=[])
+    assert notion_mcp.NOTION_MCP_PACKAGE in ad._server_config()["args"]

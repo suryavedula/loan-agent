@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import json
 import os
 import threading
@@ -11,6 +12,9 @@ from lab.workspace.base import WorkspaceAdapter
 
 QUERY, PATCH, POST = "API-post-database-query", "API-patch-page", "API-post-page"
 CHUNK = 2000
+# Pinned: 2.x may change tool names; 1.9.1 exposes API-post-database-query and uses Notion-Version 2022-06-28.
+NOTION_MCP_PACKAGE = "@notionhq/notion-mcp-server@1.9.1"
+CALL_TIMEOUT_S = 60
 
 
 def _text(s: str) -> list[dict]:
@@ -41,19 +45,26 @@ class NotionMcpAdapter(WorkspaceAdapter):
         self._load_lock = threading.Lock()
 
     def _run(self, coro):
-        return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
+        fut = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        try:
+            return fut.result(timeout=CALL_TIMEOUT_S)
+        except concurrent.futures.TimeoutError:
+            fut.cancel()
+            raise TimeoutError(f"Notion MCP call timed out after {CALL_TIMEOUT_S}s") from None
+
+    def _server_config(self) -> dict:
+        headers = json.dumps({"Authorization": f"Bearer {self.token}", "Notion-Version": "2022-06-28"})
+        return {
+            "transport": "stdio",
+            "command": "npx",
+            "args": ["-y", NOTION_MCP_PACKAGE],
+            "env": {"OPENAPI_MCP_HEADERS": headers, "PATH": os.environ.get("PATH", "")},
+        }
 
     async def _load(self):
         from langchain_mcp_adapters.client import MultiServerMCPClient
 
-        headers = json.dumps({"Authorization": f"Bearer {self.token}", "Notion-Version": "2022-06-28"})
-        client = MultiServerMCPClient({"notion": {
-            "transport": "stdio",
-            "command": "npx",
-            "args": ["-y", "@notionhq/notion-mcp-server"],
-            "env": {"OPENAPI_MCP_HEADERS": headers, "PATH": os.environ.get("PATH", "")},
-        }})
-        return await client.get_tools()
+        return await MultiServerMCPClient({"notion": self._server_config()}).get_tools()
 
     def _tool(self, name: str):
         with self._load_lock:
