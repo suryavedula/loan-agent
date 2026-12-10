@@ -150,7 +150,7 @@ def _drive_live(sess: "Session", ids: list[str], runs_dir: Path) -> dict:
 
 def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
     runs_dir = Path(runs_dir)
-    app = FastAPI(title="Loan Agent Lab")
+    app = FastAPI(title="Loan Agent")
     sessions: dict[str, Session] = {}
 
     @app.get("/")

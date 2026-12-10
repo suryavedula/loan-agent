@@ -100,6 +100,98 @@ flowchart LR
 
 In replay the live model is replaced by one that raises if called, so a replay can never spend money. A mismatch between the graph's request and the recording raises `ReplayMismatch`.
 
+## Sequence: one batch, end to end
+
+How a batch of three applications moves through the system, including the human approval gates. Missions run in parallel; the diagram shows one mission in detail.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Reviewer as Human reviewer
+    participant UI as Web page
+    participant API as FastAPI app
+    participant Sup as Supervisor graph
+    participant M as Mission subgraph
+    participant LLM as Model (via harness)
+    participant Rub as Review rubric
+    participant WS as Workspace adapter
+    participant Log as Audit log
+
+    Reviewer->>UI: Pick applications, start run
+    UI->>API: POST /api/live (passcode)
+    API->>Sup: invoke(applications)
+    Sup->>Log: start
+    par one mission per application
+        Sup->>M: Send(application)
+        M->>LLM: Plan: choose skills
+        LLM-->>M: MissionPlan
+        M->>Log: plan result
+        loop up to 3 attempts
+            M->>LLM: Implement: triage with skills + feedback
+            LLM-->>M: TriageResult (flags, recommendation)
+            M->>Rub: score(result)
+            Rub->>Rub: deterministic checks (citations, schema, wording)
+            Rub->>LLM: judge (only if checks pass)
+            LLM-->>Rub: JudgeVerdict
+            Rub-->>M: RubricReport (score, passed, feedback)
+            M->>Log: review result
+        end
+        M->>API: interrupt: approval needed
+        API-->>UI: SSE approval_needed
+        Reviewer->>UI: Approve / Return
+        UI->>API: POST /api/approve
+        API->>M: resume(decision)
+        alt approved
+            M->>WS: upsert status + report page
+            WS-->>M: workspace URL
+        else returned
+            M->>M: status = rejected (nothing written)
+        end
+        M->>Log: approve / overview
+    end
+    Sup->>API: interrupt: batch approval needed
+    API-->>UI: SSE approval_needed (batch)
+    Reviewer->>UI: Approve batch
+    UI->>API: POST /api/approve (batch)
+    API->>Sup: resume(decision)
+    Sup->>WS: batch overview page
+    Sup->>Log: batch_overview
+    API-->>UI: SSE done (summary)
+```
+
+## Sequence: replay of a recorded run
+
+Replay re-runs the real graph, but every model answer and human decision comes from the recording, so it costs nothing and needs no approvals.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Visitor
+    participant UI as Web page
+    participant API as FastAPI app
+    participant Sup as Supervisor + missions
+    participant Rec as Recorder (replay mode)
+    participant Log as Session audit file
+
+    Visitor->>UI: Choose recorded run, press Replay
+    UI->>API: POST /api/replay/{run_id}
+    API->>Sup: run graph in background thread
+    API-->>UI: session_id
+    UI->>API: GET /api/stream/{session_id} (SSE)
+    loop every node
+        Sup->>Rec: model call / approval lookup
+        Rec-->>Sup: recorded answer (no live model)
+        Sup->>Log: audit event
+        API->>Log: tail file
+        API-->>UI: SSE node event
+    end
+    alt recording matches
+        API-->>UI: SSE done (summary)
+    else recording missing or mismatched
+        API-->>UI: SSE error (generic message)
+    end
+```
+
 ## Decision log
 
 | Decision | Reason |

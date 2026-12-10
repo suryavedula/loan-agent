@@ -1,4 +1,4 @@
-"""Domain models and loader for the Loan Agent Lab (all data is fictional, amounts in CHF)."""
+"""Domain models and loader for Loan Agent (all data is fictional, amounts in CHF)."""
 from __future__ import annotations
 
 import json

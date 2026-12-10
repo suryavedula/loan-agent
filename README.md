@@ -1,5 +1,5 @@
 ---
-title: Loan Agent Lab
+title: Loan Agent
 emoji: 🧭
 colorFrom: blue
 colorTo: green
@@ -8,7 +8,7 @@ app_port: 7860
 pinned: false
 ---
 
-# Loan Agent Lab
+# Loan Agent
 
 A small LangGraph prototype that triages fictional loan applications. Each application goes through a **Plan → Implement → Review → Approve → Overview** loop. A review step scores the work against an explicit rubric and can send it back for another attempt. A human approval gate sits in front of every write to the workspace. Several applications run as parallel, isolated missions under one supervisor.
 
@@ -60,6 +60,8 @@ flowchart LR
 ```
 
 More detail, including the state machine and the record/replay flow, is in [docs/architecture.md](docs/architecture.md).
+
+More diagrams, including sequence diagrams for a full batch with human approvals and for replay, are in [docs/architecture.md](docs/architecture.md).
 
 ## Design decisions
 
