@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import hmac
 import json
 import logging
@@ -14,11 +15,12 @@ import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
+from lab.domain import TriageResult
 from lab.cli import _execute, lab_root, norm_app, run_replay, summarize
 
 log = logging.getLogger("app")
@@ -61,6 +63,8 @@ def _to_events(row: dict, live: bool = False) -> list[dict]:
 
 
 DECISIONS = ("approve", "reject", "edit")
+_clock = time.monotonic  # injectable for tests
+FAIL_WINDOW_S = 60.0
 _daily_lock = threading.Lock()
 
 
@@ -161,16 +165,33 @@ def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
                 sessions.pop(old_id, None)
                 old.delete_files()
 
-    def check_passcode(given: str | None) -> None:
+    fail_lock = threading.Lock()
+    fails_by_ip: dict[str, deque] = {}
+    fails_global: deque = deque()
+
+    def check_passcode(request: Request, given: str | None) -> None:
         expected = os.getenv("LIVE_PASSCODE")
         if not expected:
             raise HTTPException(403, "live mode disabled")
-        if not hmac.compare_digest((given or "").encode(), expected.encode()):
-            raise HTTPException(401, "wrong passcode")
+        ip = request.client.host if request.client else "unknown"
+        now = _clock()
+        with fail_lock:
+            for q in (fails_global, *fails_by_ip.values()):
+                while q and now - q[0] >= FAIL_WINDOW_S:
+                    q.popleft()
+            for k in [k for k, q in fails_by_ip.items() if not q]:
+                del fails_by_ip[k]
+            if (len(fails_global) >= _env_int("LIVE_GLOBAL_MAX_FAILS", 30)
+                    or len(fails_by_ip.get(ip, ())) >= _env_int("LIVE_MAX_FAILS", 5)):
+                raise HTTPException(429, "too many failed passcode attempts, try again later")
+            if not hmac.compare_digest((given or "").encode(), expected.encode()):
+                fails_by_ip.setdefault(ip, deque()).append(now)
+                fails_global.append(now)
+                raise HTTPException(401, "wrong passcode")
 
     @app.post("/api/live")
-    def live(body: dict, x_passcode: str | None = Header(default=None)):
-        check_passcode(x_passcode)
+    def live(request: Request, body: dict, x_passcode: str | None = Header(default=None)):
+        check_passcode(request, x_passcode)
         from lab.domain import load_applications
         apps = body.get("apps") if isinstance(body, dict) else None
         if not isinstance(apps, list) or not all(isinstance(a, str) for a in apps):
@@ -213,8 +234,8 @@ def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
         return {"session_id": sid, "run_id": run_id}
 
     @app.post("/api/approve/{session_id}")
-    def approve(session_id: str, body: dict, x_passcode: str | None = Header(default=None)):
-        check_passcode(x_passcode)
+    def approve(request: Request, session_id: str, body: dict, x_passcode: str | None = Header(default=None)):
+        check_passcode(request, x_passcode)
         sess = sessions.get(session_id)
         if sess is None or not sess.live:
             raise HTTPException(404, "unknown session")
@@ -226,7 +247,10 @@ def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
         if decision == "edit":
             if not isinstance(body.get("result"), dict):
                 raise HTTPException(400, "edit needs a result object")
-            d["result"] = body["result"]
+            try:
+                d["result"] = TriageResult.model_validate(body["result"]).model_dump(mode="json")
+            except ValueError:
+                raise HTTPException(400, "edit result is not a valid triage result")
         with sess.cond:
             if not isinstance(mid, str) or mid not in sess.pending:
                 raise HTTPException(409, "mission is not awaiting approval")
@@ -237,7 +261,15 @@ def create_app(runs_dir: Path = Path("runs")) -> FastAPI:
 
     @app.get("/api/runs")
     def list_runs():
-        metas = [json.loads(p.read_text(encoding="utf-8")) for p in runs_dir.glob("*.meta.json")]
+        metas = []
+        for p in runs_dir.glob("*.meta.json"):
+            try:
+                m = json.loads(p.read_text(encoding="utf-8"))
+                if not isinstance(m, dict):
+                    raise ValueError("meta is not an object")
+                metas.append(m)
+            except (OSError, ValueError):
+                log.warning("skipping unreadable run meta %s", p, exc_info=True)
         return sorted(metas, key=lambda m: m.get("run_id", ""))
 
     @app.post("/api/replay/{run_id}")

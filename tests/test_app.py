@@ -117,3 +117,16 @@ def test_error_message_is_generic(client):
     ev = stream(c, "demo-rule-1")[-1]
     assert ev["payload"]["message"] == "Replay failed: recording does not match the graph"
     assert ev["payload"]["error_type"] == "ReplayMismatch"
+
+
+def test_index_discloses_rule_based_model(client):
+    c, _ = client
+    assert "rule-based" in c.get("/").text
+
+
+def test_corrupt_meta_skipped(client):
+    c, runs = client
+    (runs / "broken.meta.json").write_text("{not json", encoding="utf-8")
+    r = c.get("/api/runs")
+    assert r.status_code == 200
+    assert [x["run_id"] for x in r.json()] == ["demo-rule-1"]

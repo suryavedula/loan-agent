@@ -1,6 +1,7 @@
 """Deterministic rule-based ChatModel so the demo runs without an API key."""
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -10,7 +11,14 @@ from lab.domain import Application, TriageResult, RiskFlag, load_applications
 from lab.harness.model import _UsageMixin, _ZERO
 from lab.graph.state import MissionPlan
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "applications"
+DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def default_data_dir() -> Path:
+    """Evaluated at call time so LAB_ROOT (same logic as lab.cli.lab_root) is honoured."""
+    return Path(os.environ.get("LAB_ROOT") or DEFAULT_ROOT) / "data" / "applications"
+
+
 REQUIRED = ("payslip", "employment_letter", "bank_statement")
 GROSS_RE = re.compile(r"gross[^\n]*?CHF\s*([\d',\.]+)", re.IGNORECASE)
 
@@ -26,8 +34,8 @@ def _gross(text: str) -> float | None:
 
 
 class RuleBasedChatModel(_UsageMixin):
-    def __init__(self, data_dir: Path = DATA_DIR):
-        self.data_dir = Path(data_dir)
+    def __init__(self, data_dir: Path | None = None):
+        self.data_dir = Path(data_dir) if data_dir else default_data_dir()
         self._apps: dict[str, Application] | None = None
         self.last_usage = dict(_ZERO)
 

@@ -168,3 +168,40 @@ def test_approval_timeout_ends_with_generic_error(live, monkeypatch):
     assert events[-1]["type"] == "error"
     assert events[-1]["payload"]["message"] == "Live run failed"
     assert start(c).status_code == 200  # slot freed
+
+
+def test_passcode_failures_rate_limited(live, monkeypatch):
+    c, _ = live
+    import app.main as m
+    now = [1000.0]
+    monkeypatch.setattr(m, "_clock", lambda: now[0])
+    bad = {"X-Passcode": "nope"}
+    for _ in range(5):
+        assert start(c, headers=bad).status_code == 401
+    assert start(c, headers=bad).status_code == 429
+    assert start(c).status_code == 429  # right passcode is blocked too
+    assert c.post("/api/approve/x", json={}, headers=H).status_code == 429  # shared across endpoints
+    now[0] += 61
+    assert start(c).status_code == 200
+
+
+def test_passcode_global_failure_cap(live, monkeypatch):
+    c, _ = live
+    import app.main as m
+    monkeypatch.setenv("LIVE_MAX_FAILS", "1000")
+    monkeypatch.setenv("LIVE_GLOBAL_MAX_FAILS", "3")
+    now = [1000.0]
+    monkeypatch.setattr(m, "_clock", lambda: now[0])
+    for _ in range(3):
+        assert start(c, headers={"X-Passcode": "nope"}).status_code == 401
+    assert start(c).status_code == 429
+    now[0] += 61
+    assert start(c).status_code == 200
+
+
+def test_approve_invalid_edit_result_400(live):
+    c, _ = live
+    sid = start(c).json()["session_id"]
+    r = c.post(f"/api/approve/{sid}", json={"mission_id": "app-002", "decision": "edit",
+                                             "result": {"bogus": 1}}, headers=H)
+    assert r.status_code == 400

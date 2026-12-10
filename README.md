@@ -108,6 +108,8 @@ Copy `.env.example` to `.env`. All values are optional for replay and fake mode.
 | `NOTION_DATABASE_ID` | Target database for status rows |
 | `NOTION_PARENT_PAGE_ID` | Parent page for report pages |
 | `LIVE_PASSCODE` | Web app: enables live mode; callers send it as the `X-Passcode` header (unset = live mode disabled, 403) |
+| `LIVE_MAX_FAILS` | Web app live mode: wrong-passcode attempts allowed per client IP in a sliding 60 s window before 429 (default 5); a global cap of `LIVE_GLOBAL_MAX_FAILS` (default 30) per 60 s applies to all clients |
+| `LIVE_GLOBAL_MAX_FAILS` | Web app live mode: global wrong-passcode cap per 60 s, default 30 |
 | `LIVE_MODEL` | Web app live mode: `openai` (default when `OPENAI_API_KEY` is set) or `rule` (default otherwise) |
 | `LIVE_MAX_TOKENS` | Web app live mode: token budget per run, default 60000 |
 | `LIVE_DAILY_TOKENS` | Web app live mode: tokens per day across live runs, default 300000 |
@@ -148,9 +150,9 @@ The suite covers the rubric, graph routing (pass, retry then pass, retries exhau
 
 ## Live mode
 
-Public visitors replay recordings. With `LIVE_PASSCODE` set, the owner can share the passcode so a trusted viewer can open "Live run (passcode)", pick 2–3 applications and press Start. The batch runs through the real graph (OpenAI or the rule-based model, see `LIVE_MODEL`) and pauses at each approval gate; the viewer clicks Approve or Return in each mission lane, then in the batch lane. The passcode stays in page memory only.
+Public visitors replay recordings. With `LIVE_PASSCODE` set, the owner can share the passcode so a trusted viewer can open "Live run (passcode)", pick 2–3 applications and press Start. The batch runs through the real graph (OpenAI or the rule-based model, see `LIVE_MODEL`) and pauses at each approval gate; the viewer clicks Approve or Return in each mission lane, then in the batch lane. The passcode stays in page memory only. Use a long random passcode, for example `python -c "import secrets;print(secrets.token_urlsafe(24))"`; failed attempts are rate limited (see `LIVE_MAX_FAILS`) but a short passcode is still guessable over time.
 
-- `POST /api/live` with header `X-Passcode` and body `{"apps": ["002", "003", "004"]}` returns `{session_id, run_id}`. 403 if live mode is disabled, 401 for a wrong passcode, 409 if a live run is active, 429 when the daily cap is reached.
+- `POST /api/live` with header `X-Passcode` and body `{"apps": ["002", "003", "004"]}` returns `{session_id, run_id}`. 403 if live mode is disabled, 401 for a wrong passcode, 409 if a live run is active, 429 when the daily cap is reached or too many wrong passcodes were sent (also applies to `/api/approve`).
 - `POST /api/approve/{session_id}` with the same header and body `{"mission_id": "app-002" | "batch", "decision": "approve" | "reject" | "edit", "result"?: {...}}`. 404 for an unknown session, 409 if that mission is not awaiting approval.
 - `GET /api/stream/{session_id}` streams the same events as a replay; `approval_needed` carries `{proposal, score}`.
 - Each run is recorded to `runs/live/<run_id>.jsonl` with its `.audit.jsonl` and `.meta.json`; copy the three files into `runs/` to keep a good run as a demo. Daily usage is tracked in `runs/live/.daily.json`.
