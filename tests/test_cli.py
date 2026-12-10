@@ -26,8 +26,7 @@ def test_fake_run_end_to_end(tmp_path, capsys):
     audit = tmp_path / "runs" / "t1.audit.jsonl"
     assert audit.exists()
     rows = [json.loads(line) for line in audit.read_text().splitlines()]
-    done = {r["mission_id"] for r in rows if r["node"] == "overview" and r["event"] == "result"} \
-        or {r["mission_id"] for r in rows if r["node"] == "approve" and r["event"] == "result"}
+    done = {r["mission_id"] for r in rows if r["node"] == "overview" and r["event"] == "result"}
     assert done == {"app-002", "app-003", "app-004"}
     meta = json.loads((tmp_path / "runs" / "t1.meta.json").read_text())
     assert meta["model"] == "rule" and meta["apps"] == ["app-002", "app-003", "app-004"]
@@ -60,3 +59,37 @@ def test_replay_cli_matches_record(tmp_path, capsys):
 def test_replay_requires_run_id(tmp_path):
     with pytest.raises(SystemExit):
         run(tmp_path, mode="replay")
+
+
+def test_unknown_app_writes_nothing(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        run(tmp_path, "--run-id", "bad", apps="002,999")
+    assert e.value.code not in (0, None)
+    assert not (tmp_path / "runs").exists() or not list((tmp_path / "runs").iterdir())
+
+
+def test_replay_missing_recording_writes_nothing(tmp_path):
+    with pytest.raises(SystemExit):
+        run(tmp_path, "--run-id", "nope", mode="replay")
+    assert not (tmp_path / "runs").exists() or not list((tmp_path / "runs").iterdir())
+
+
+def test_replay_does_not_touch_recorded_files(tmp_path):
+    assert run(tmp_path, "--auto-approve", "--run-id", "r2", mode="record", apps="002,003") == 0
+    runs = tmp_path / "runs"
+    before = {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in runs.iterdir()}
+    assert run(tmp_path, "--run-id", "r2", mode="replay", apps="002,003") == 0
+    after = {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in runs.iterdir() if p.is_file()}
+    assert after == before
+    assert len(list((runs / "replays").glob("r2-*.audit.jsonl"))) == 1
+
+
+def test_replay_apps_default_from_meta_and_mismatch(tmp_path, capsys):
+    assert run(tmp_path, "--auto-approve", "--run-id", "r3", mode="record", apps="002,003") == 0
+    capsys.readouterr()
+    argv = ["run", "--mode", "replay", "--run-id", "r3", "--runs-dir", str(tmp_path / "runs"),
+            "--workspace-dir", str(tmp_path / "out")]
+    assert main(argv) == 0
+    assert len(re.findall(r"^\| app-\d+ ", capsys.readouterr().out, re.M)) == 2
+    with pytest.raises(SystemExit):
+        main([*argv, "--apps", "004,005"])

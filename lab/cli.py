@@ -45,14 +45,36 @@ def _ask(item) -> dict:
 
 
 def _run(args) -> int:
-    ids = [norm_app(a) for a in args.apps.split(",") if a.strip()]
     mode = args.mode
     if mode == "replay" and not args.run_id:
         raise SystemExit("--run-id is required for replay")
     run_id = args.run_id or datetime.now().strftime("run-%Y%m%d-%H%M%S")
-    model_kind = args.model or ("openai" if mode == "record" else "rule")
     runs = Path(args.runs_dir)
-    runs.mkdir(parents=True, exist_ok=True)
+    meta: dict = {}
+    if mode == "replay":
+        for suffix in (".jsonl", ".meta.json"):
+            if not (runs / f"{run_id}{suffix}").is_file():
+                raise SystemExit(f"replay needs {runs / (run_id + suffix)}, which does not exist")
+        meta = json.loads((runs / f"{run_id}.meta.json").read_text(encoding="utf-8"))
+        if args.apps is None:
+            ids = list(meta["apps"])
+        else:
+            ids = [norm_app(a) for a in args.apps.split(",") if a.strip()]
+            if ids != list(meta["apps"]):
+                raise SystemExit(f"--apps {ids} differ from recorded apps {meta['apps']}")
+    else:
+        ids = [norm_app(a) for a in (args.apps or "002,003,004").split(",") if a.strip()]
+    by_id = {a.id: a for a in load_applications(ROOT / "data" / "applications")}
+    unknown = [i for i in ids if i not in by_id]
+    if unknown:
+        raise SystemExit(f"unknown applications: {unknown}")
+    model_kind = meta.get("model") if mode == "replay" else (args.model or ("openai" if mode == "record" else "rule"))
+    if mode == "replay":
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        audit_path = runs / "replays" / f"{run_id}-{stamp}.audit.jsonl"
+    else:
+        runs.mkdir(parents=True, exist_ok=True)
+        audit_path = runs / f"{run_id}.audit.jsonl"
     recorder = Recorder({"fake": "off"}.get(mode, mode), runs / f"{run_id}.jsonl")
     if mode == "replay":
         inner = NoLiveModel()
@@ -66,17 +88,13 @@ def _run(args) -> int:
         workspace = make_workspace()
     else:
         workspace = LocalAdapter(Path(args.workspace_dir))
-    audit = AuditLog(runs / f"{run_id}.audit.jsonl")
+    audit = AuditLog(audit_path)
     deps = Deps(model=model, judge=model, skills=load_skills(ROOT / "skills"), workspace=workspace,
                 audit=audit, recorder=recorder, budget=Budget(200_000, 200), run_id=run_id)
     if mode != "replay":
         (runs / f"{run_id}.meta.json").write_text(json.dumps({
             "run_id": run_id, "apps": ids, "model": model_kind,
             "created": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")
-    by_id = {a.id: a for a in load_applications(ROOT / "data" / "applications")}
-    unknown = [i for i in ids if i not in by_id]
-    if unknown:
-        raise SystemExit(f"unknown applications: {unknown}")
     graph = build_supervisor(deps, checkpointer=MemorySaver())
     cfg = {"configurable": {"thread_id": run_id}}
     out = graph.invoke({"applications": [by_id[i] for i in ids]}, cfg)
@@ -101,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="lab.cli")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--apps", default="002,003,004")
+    r.add_argument("--apps", default=None, help="default 002,003,004 (replay: from meta)")
     r.add_argument("--mode", choices=["fake", "record", "replay"], default="fake")
     r.add_argument("--model", choices=["rule", "openai"], default=None)
     r.add_argument("--run-id", default=None)
