@@ -118,3 +118,41 @@ def test_resume_map_targets_correct_missions(tmp_path):
     assert "rejected" in out["__interrupt__"][0].value["proposal"]
     with pytest.raises(KeyError):
         resume_map(pending, {"app-001": {"decision": "approve"}})
+
+
+def test_record_then_replay_supervisor(tmp_path):
+    from lab.harness.recorder import RecordingChatModel
+
+    path = tmp_path / "rec.jsonl"
+    rec = Recorder("record", path)
+    deps = Deps(model=RecordingChatModel(RoutingModel(), rec), judge=None, skills=SKILLS,
+                workspace=LocalAdapter(tmp_path / "ws1"), audit=AuditLog(tmp_path / "a1.jsonl"),
+                recorder=rec, budget=Budget(100_000, 100), run_id="run-1")
+    g = build_supervisor(deps, checkpointer=MemorySaver())
+    out = approve_all_missions(g, g.invoke({"applications": APPS}, CFG))
+    first = g.invoke(Command(resume={"decision": "approve"}), CFG)
+    assert first["batch_status"] == "done"
+
+    class Boom(FakeChatModel):
+        def invoke_json(self, s, u, schema):
+            raise AssertionError("live model called during replay")
+
+    rep = Recorder("replay", path)
+    deps2 = Deps(model=RecordingChatModel(Boom([]), rep), judge=None, skills=SKILLS,
+                 workspace=LocalAdapter(tmp_path / "ws2"), audit=AuditLog(tmp_path / "a2.jsonl"),
+                 recorder=rep, budget=Budget(100_000, 100), run_id="run-1")
+    g2 = build_supervisor(deps2, checkpointer=MemorySaver())
+    out = g2.invoke({"applications": APPS}, CFG)
+    assert "__interrupt__" not in out
+    assert out["batch_status"] == "done" and out["batch_url"]
+    summ = lambda o: {k: (v["status"], v["result"]["recommendation"]) for k, v in o["missions"].items()}
+    assert summ(out) == summ(first)
+
+
+def test_invalid_batch_decision_needs_human(tmp_path):
+    deps, g = make(tmp_path)
+    approve_all_missions(g, g.invoke({"applications": APPS[:2]}, CFG))
+    out = g.invoke(Command(resume="yes"), CFG)
+    assert out["batch_status"] == "needs_human" and not out.get("batch_url")
+    assert not list((tmp_path / "ws").rglob("*batch-overview*"))
+    assert any(r["node"] == "batch_approve" and r["event"] == "error" for r in deps.audit.read("run-1"))
